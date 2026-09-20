@@ -17,8 +17,8 @@ import {
 } from '../ports/ports-panel-host'
 import {
   collectInstalledPluginTabKeys,
+  usePluginCatalog,
   usePluginPanels,
-  usePluginPanelsStore,
   type PluginPanelsFetchStatus
 } from '@/store/plugins/catalog/plugin-contribution-catalog'
 import { useShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
@@ -85,15 +85,18 @@ export function useRightSidebarActivityItems({
       portsPanelHostForOwnerKey(getPortsPanelOwnerKey(s, activeWorktreeId))
     )
   )
-  const pluginSystemEnabled = useAppStore((s) => s.settings?.pluginSystemEnabled === true)
+  const localPluginSystemEnabled = useAppStore((s) => s.settings?.pluginSystemEnabled === true)
+  const pluginCatalog = usePluginCatalog()
+  // A paired server's plugins follow that server's own plugin setting, which its list already applied.
+  const pluginSystemEnabled = pluginCatalog.environmentId ? true : localPluginSystemEnabled
   const pluginPanels = usePluginPanels()
   const visiblePluginPanels = useMemo(
     () => (pluginSystemEnabled ? pluginPanels : []),
     [pluginPanels, pluginSystemEnabled]
   )
-  const installedPlugins = usePluginPanelsStore((s) => s.plugins)
-  const pluginFetchStatus = usePluginPanelsStore((s) => s.fetchStatus)
-  const pluginPanelErrors = usePluginPanelsStore((s) => s.panelErrors)
+  const installedPlugins = pluginCatalog.plugins
+  const pluginFetchStatus = pluginCatalog.fetchStatus
+  const pluginPanelErrors = pluginCatalog.panelErrors
   const installedPluginTabKeys = useMemo(
     () => collectInstalledPluginTabKeys(installedPlugins),
     [installedPlugins]

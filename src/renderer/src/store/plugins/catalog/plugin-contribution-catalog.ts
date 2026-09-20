@@ -8,16 +8,21 @@ import type {
 } from '../../../../../shared/plugins/plugin-list-entry'
 import { disambiguatedPluginNames } from '../../../components/plugins/presentation/plugin-name-disambiguation'
 import type { Translate } from '../../../i18n/use-translate'
+import { useRemotePluginCatalog } from './remote-plugin-catalog'
 
 /** A panel contribution from an enabled plugin, flattened for sidebar use. */
 export type ActivePluginPanel = PluginHostPanel & {
   pluginKey: string
   pluginName: string
+  /** The paired server the plugin runs on; absent for this computer's own plugins. */
+  runtimeEnvironmentId?: string
 }
 
 export type ActivePluginCommand = PluginHostListEntry['commands'][number] & {
   pluginKey: string
   pluginName: string
+  /** The paired server the plugin runs on; absent for this computer's own plugins. */
+  runtimeEnvironmentId?: string
 }
 
 export type PluginPanelsFetchStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -269,14 +274,55 @@ export function collectEditablePluginCommands(
     )
 }
 
+/**
+ * The plugins whose panels and commands the focused workspace uses: a paired server's own when
+ * the workspace lives there, else this computer's. `environmentId` is undefined while ownership
+ * is unresolved (an empty, loading catalog, never a local fallback).
+ */
+export function usePluginCatalog(): {
+  plugins: PluginHostListEntry[]
+  fetchStatus: PluginPanelsFetchStatus
+  panelErrors: Record<string, true>
+  environmentId: string | null | undefined
+} {
+  const remote = useRemotePluginCatalog()
+  const plugins = usePluginPanelsStore((state) => state.plugins)
+  const fetchStatus = usePluginPanelsStore((state) => state.fetchStatus)
+  const panelErrors = usePluginPanelsStore((state) => state.panelErrors)
+  useEffect(() => {
+    ensurePluginPanelsLoaded()
+  }, [])
+  return remote.environmentId === null
+    ? { plugins, fetchStatus, panelErrors, environmentId: null }
+    : remote
+}
+
+function withRuntimeEnvironment<T extends object>(
+  contributions: T[],
+  environmentId: string | null | undefined
+): (T & { runtimeEnvironmentId?: string })[] {
+  return environmentId
+    ? contributions.map((contribution) => ({ ...contribution, runtimeEnvironmentId: environmentId }))
+    : contributions
+}
+
 /** Panel contributions of enabled plugins, loading the list on first use. */
 export function usePluginPanels(): ActivePluginPanel[] {
-  return usePluginListDerived(collectActivePluginPanels)
+  const { plugins, environmentId } = usePluginCatalog()
+  // Derive outside the selector in useMemo or unstable snapshots loop through useSyncExternalStore.
+  return useMemo(
+    () => withRuntimeEnvironment(collectActivePluginPanels(plugins), environmentId),
+    [plugins, environmentId]
+  )
 }
 
 /** Commands of enabled plugins, sharing the authoritative plugin-list refresh. */
 export function usePluginCommands(): ActivePluginCommand[] {
-  return usePluginListDerived(collectActivePluginCommands)
+  const { plugins, environmentId } = usePluginCatalog()
+  return useMemo(
+    () => withRuntimeEnvironment(collectActivePluginCommands(plugins), environmentId),
+    [plugins, environmentId]
+  )
 }
 
 /** Enabled commands remain editable while a chord conflict has errored the
