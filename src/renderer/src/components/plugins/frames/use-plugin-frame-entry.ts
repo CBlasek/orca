@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PluginFrameGuest } from '../../../../../shared/plugins/frames/plugin-frame-bridge'
 import { currentPluginFrameTheme } from './plugin-panel-design-token-css'
 import { notePluginFrameIsolation } from '@/store/plugins/frames/plugin-frame-isolation'
+import { readRuntimePluginPanel } from '@/runtime/plugins/runtime-plugin-client'
 
 export type PluginFrameEntryState =
   | { status: 'loading' }
@@ -28,10 +29,15 @@ export function usePluginFrameEntry(
   /** Null while there is no plugin to read from. */
   pluginKey: string | null,
   /** The panel or custom editor id in the plugin's manifest. */
-  contributionId: string | null
+  contributionId: string | null,
+  /** The paired server the plugin runs on; null or absent for this computer's own plugins. */
+  environmentId: string | null = null,
+  /** A paired server sends no change events: a new key (its plugin list changed) re-reads. */
+  remoteReloadKey: string | null = null
 ): { entry: PluginFrameEntryState; markUnresponsive: () => void; remountGone: () => void } {
   const [entry, setEntry] = useState<PluginFrameEntryState>({ status: 'loading' })
   const remountRef = useRef<() => void>(() => {})
+  const reloadRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     if (!pluginKey || !contributionId) {
@@ -44,7 +50,7 @@ export function usePluginFrameEntry(
     let latestRead = 0
     setEntry({ status: 'loading' })
     const pluginsApi = window.api?.plugins
-    if (!pluginsApi) {
+    if (!pluginsApi && !environmentId) {
       setEntry({ status: 'error' })
       return
     }
@@ -56,10 +62,14 @@ export function usePluginFrameEntry(
       const readId = ++latestRead
       // Main bakes this into an isolated guest's document so its first paint already matches.
       const theme = currentPluginFrameTheme()
-      const pending =
-        surface === 'panel'
-          ? pluginsApi.readPanelEntry({ pluginKey, panelId: contributionId, theme })
-          : pluginsApi.readCustomEditorEntry?.({ pluginKey, editorId: contributionId, theme })
+      // Why panels only remotely: custom editors open this computer's files with its own plugins.
+      const pending = environmentId
+        ? surface === 'panel'
+          ? readRuntimePluginPanel(environmentId, pluginKey, contributionId)
+          : undefined
+        : surface === 'panel'
+          ? pluginsApi?.readPanelEntry({ pluginKey, panelId: contributionId, theme })
+          : pluginsApi?.readCustomEditorEntry?.({ pluginKey, editorId: contributionId, theme })
       if (!pending) {
         fail()
         return
@@ -101,6 +111,7 @@ export function usePluginFrameEntry(
         })
     }
     load()
+    reloadRef.current = load
     // A guest main closed (revoked, crashed) at an unchanged URL would stay blank: re-read the
     // entry and force a new document; a few tries, then the error state.
     const goneAt: number[] = []
@@ -117,12 +128,25 @@ export function usePluginFrameEntry(
       currentHtml = null
       load()
     }
-    const unsubscribe = pluginsApi.onChanged ? pluginsApi.onChanged(load) : null
+    const unsubscribe = !environmentId && pluginsApi?.onChanged ? pluginsApi.onChanged(load) : null
     return () => {
       cancelled = true
+      reloadRef.current = () => {}
       unsubscribe?.()
     }
-  }, [surface, pluginKey, contributionId])
+  }, [surface, pluginKey, contributionId, environmentId])
+
+  // Re-read in place: an unchanged document keeps its frame, only its session may rotate.
+  const lastReloadKey = useRef(remoteReloadKey)
+  useEffect(() => {
+    if (lastReloadKey.current === remoteReloadKey) {
+      return
+    }
+    lastReloadKey.current = remoteReloadKey
+    if (environmentId) {
+      reloadRef.current()
+    }
+  }, [environmentId, remoteReloadKey])
 
   const markUnresponsive = useCallback(() => setEntry({ status: 'unresponsive' }), [])
   const remountGone = useCallback(() => remountRef.current(), [])

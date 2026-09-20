@@ -19,6 +19,7 @@ import {
 } from './plugin-frame-element'
 import { createPanelWatchdog } from '../../right-sidebar/plugin-panels/health/plugin-panel-watchdog'
 import { usePluginFrameThemeSync } from './use-plugin-panel-theme-revision'
+import { usePluginPanelTransport } from './plugin-panel-transport'
 
 /** Wires one plugin frame (panel or editor, iframe or guest): message host, watchdog and live theme. */
 export function usePluginFrameHost(options: {
@@ -48,6 +49,8 @@ export function usePluginFrameHost(options: {
     trackHostCall
   } = options
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null)
+  // Why: a paired server's panel calls that server, which issued its session.
+  const transport = usePluginPanelTransport()
   const onUnresponsiveRef = useRef(options.onUnresponsive)
   const onGuestGoneRef = useRef(options.onGuestGone)
   // Why a ref: main rotates sessions without replacing the document or its in-flight calls.
@@ -86,7 +89,8 @@ export function usePluginFrameHost(options: {
       editor,
       declarative,
       consumeHostActivation,
-      trackHostCall
+      trackHostCall,
+      callHostMethod: transport.panelAction
     }
     if (element instanceof HTMLIFrameElement) {
       const handler = createPluginFrameMessageHandler(hostOptions)
@@ -140,6 +144,7 @@ export function usePluginFrameHost(options: {
     getFrameWindow,
     surface,
     trackHostCall,
+    transport,
     watchdog
   ])
 

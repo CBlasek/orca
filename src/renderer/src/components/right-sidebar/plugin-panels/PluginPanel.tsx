@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import { isPluginPanelTabKey } from '../../../../../shared/plugins/frames/plugin-tab-key'
 import { PLUGIN_PANEL_FRAME_NAME_PREFIX } from '../../../../../shared/plugins/frames/plugin-frame-bridge'
 import { fillPluginPanelShell } from '../../plugins/frames/plugin-panel-design-token-css'
@@ -15,9 +15,17 @@ import {
   useReportFramePanelDraw
 } from './health/use-plugin-panel-draw-report'
 import {
+  usePluginCatalog,
   usePluginPanels,
-  usePluginPanelsStore
+  usePluginPanelsStore,
+  type ActivePluginPanel,
+  type PluginPanelHealth
 } from '@/store/plugins/catalog/plugin-contribution-catalog'
+import { setRemotePluginPanelHealth } from '@/store/plugins/catalog/remote-plugin-catalog'
+import {
+  pluginPanelTransportFor,
+  PluginPanelTransportContext
+} from '../../plugins/frames/plugin-panel-transport'
 import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 
@@ -33,18 +41,53 @@ function PluginPanelMessage({ children }: { children: React.ReactNode }): React.
   )
 }
 
+/** The panel's plugin as its host lists it, so a remote panel re-reads when that changes. */
+function useRemotePanelReloadKey(panel: ActivePluginPanel | null): string | null {
+  const { plugins } = usePluginCatalog()
+  const plugin = panel?.runtimeEnvironmentId
+    ? plugins.find((entry) => entry.pluginKey === panel.pluginKey)
+    : undefined
+  return plugin ? `${plugin.version}\0${plugin.status}\0${JSON.stringify(plugin.panels)}` : null
+}
+
 function PluginPanel({ tabKey }: PluginPanelProps): React.JSX.Element {
-  const t = useTranslate()
   const panels = usePluginPanels()
-  const setPanelHealth = usePluginPanelsStore((state) => state.setPanelHealth)
   const panel = isPluginPanelTabKey(tabKey)
     ? (panels.find((entry) => entry.tabKey === tabKey) ?? null)
     : null
+  const environmentId = panel?.runtimeEnvironmentId ?? null
+  // Why keyed by host: a panel moving between this computer and a server is a new document.
+  return (
+    <PluginPanelTransportContext.Provider value={pluginPanelTransportFor(environmentId)}>
+      <PluginPanelContent key={environmentId ?? 'local'} tabKey={tabKey} panel={panel} />
+    </PluginPanelTransportContext.Provider>
+  )
+}
+
+function PluginPanelContent({
+  tabKey,
+  panel
+}: PluginPanelProps & { panel: ActivePluginPanel | null }): React.JSX.Element {
+  const t = useTranslate()
+  const environmentId = panel?.runtimeEnvironmentId ?? null
+  const setLocalPanelHealth = usePluginPanelsStore((state) => state.setPanelHealth)
+  const setPanelHealth = useCallback(
+    (key: string, health: PluginPanelHealth) => {
+      if (environmentId) {
+        setRemotePluginPanelHealth(environmentId, key, health)
+      } else {
+        setLocalPanelHealth(key, health)
+      }
+    },
+    [environmentId, setLocalPanelHealth]
+  )
   const frameRef = useRef<PluginFrameElement | null>(null)
   const { entry, markUnresponsive, remountGone } = usePluginFrameEntry(
     'panel',
     panel?.pluginKey ?? null,
-    panel?.id ?? null
+    panel?.id ?? null,
+    environmentId,
+    useRemotePanelReloadKey(panel)
   )
   const guest = usablePluginFrameGuest(entry.status === 'ready' ? entry.guest : undefined)
   const declarative = entry.status === 'ready' && entry.ui === 'components'
