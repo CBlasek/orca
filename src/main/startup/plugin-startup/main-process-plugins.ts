@@ -16,7 +16,7 @@ import { getPluginsDataDir } from '../../plugins/discovery/plugin-discovery'
 import { bundledPluginRootForApp } from '../../plugins/bootstrap/plugin-bundled-bootstrap'
 import { resolvePluginHostEntryPath } from '../../plugins/workers/parent-process/plugin-host-process'
 import { createLazyBundledPluginBootstrapRequester } from './lazy-bundled-plugin-bootstrap'
-import { bindPluginRpcServices } from './main-process-plugin-rpc'
+import { bindPluginRpcServices, type PluginRpcFrameServices } from './main-process-plugin-rpc'
 import { bindPluginDesktopViews } from '../../plugins/view/plugin-view-desktop-binding'
 import {
   normalizePluginConsents,
@@ -45,6 +45,20 @@ import {
   findTeamPluginBlock,
   getRequiredTeamPlugins
 } from '../../plugins/installation/plugin-team-install-policy'
+
+/** Desktop frames, loaded on first use kept out of orcad's bundle. */
+const desktopPluginRpcFrameServices: PluginRpcFrameServices = {
+  openDevTools: async (pluginKey) => {
+    const { openPluginFrameGuestDevTools } =
+      await import('../../plugins/panels/guest-isolation/plugin-frame-guest-diagnostics')
+    return openPluginFrameGuestDevTools(pluginKey)
+  },
+  clearStorage: async (pluginKey) => {
+    const { clearPluginFrameStorage } =
+      await import('../../plugins/panels/guest-isolation/plugin-frame-guest-sessions')
+    return clearPluginFrameStorage(pluginKey)
+  }
+}
 
 const PLUGIN_AUTO_UPDATE_STARTUP_DELAY_MS = 60_000
 // Why: the official catalog fetch must not compete with first paint; opening the marketplace seeds sooner.
@@ -220,7 +234,12 @@ export async function initializeMainProcessPlugins(core: DesktopCore, store: Sto
   })
   // Bound here, not in the IPC handlers: a headless serve never opens a window to register them.
   const pluginDelegate = bindPluginRuntime(pluginService, runtime, agentHookServer)
-  bindPluginRpcServices(store, pluginService, ensureMarketplaceServices)
+  bindPluginRpcServices(
+    store,
+    pluginService,
+    ensureMarketplaceServices,
+    desktopPluginRpcFrameServices
+  )
   bindPluginDesktopViews(state.isServeMode, pluginService, () => state.mainWindow)
   // Initialization discovers manifests only; workers/panel reads wait for explicit triggers.
   void core.pluginService
