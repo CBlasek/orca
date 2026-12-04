@@ -74,4 +74,32 @@ describe('plugin panel transport', () => {
     onEvent({ type: 'push', push: { kind: 'changed', area: 'storage', key: 'late' } })
     expect(listener).toHaveBeenCalledTimes(1)
   })
+
+  it('reports a lost session once the stream ends, but not a host without the stream', async () => {
+    const handlers: { current: Parameters<typeof subscribeRuntimeRpc>[3] | null } = {
+      current: null
+    }
+    vi.mocked(subscribeRuntimeRpc).mockImplementation(async (_t, _m, _p, h) => {
+      handlers.current = h
+      return { unsubscribe: vi.fn() }
+    })
+    vi.mocked(callRuntimeRpc).mockResolvedValue({ unsubscribed: true })
+    const lost = vi.fn()
+    pluginPanelTransportFor('hades').subscribePanelPush?.('t', vi.fn(), lost)
+    await Promise.resolve()
+    handlers.current?.onError(new Error('method_not_found'))
+    expect(lost).not.toHaveBeenCalled()
+
+    pluginPanelTransportFor('hades').subscribePanelPush?.('t', vi.fn(), lost)
+    await Promise.resolve()
+    handlers.current?.onEvent({ type: 'ready', subscriptionId: 'sub-2' })
+    handlers.current?.onEvent({ type: 'end' })
+    handlers.current?.onClose()
+    expect(lost).toHaveBeenCalledTimes(1)
+
+    pluginPanelTransportFor('hades').subscribePanelPush?.('t', vi.fn(), lost)
+    await Promise.resolve()
+    handlers.current?.onEvent({ type: 'end', reason: 'invalid panel session' })
+    expect(lost).toHaveBeenCalledTimes(2)
+  })
 })

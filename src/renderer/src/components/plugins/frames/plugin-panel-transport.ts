@@ -28,9 +28,16 @@ export type PluginPanelTransport = {
     sessionToken: string
     path: string
   }) => Promise<PluginPanelImageBytes | null>
-  /** One open panel's worker posts, events and data changes; returns unsubscribe. */
+  /**
+   * One open panel's worker posts, events and data changes; returns unsubscribe. `onSessionEnd`
+   * runs when the host ends the stream because the panel session is gone (remote hosts only).
+   */
   subscribePanelPush:
-    | ((sessionToken: string, listener: (push: unknown) => void) => () => void)
+    | ((
+        sessionToken: string,
+        listener: (push: unknown) => void,
+        onSessionEnd?: () => void
+      ) => () => void)
     | null
 }
 
@@ -74,19 +81,34 @@ function readPushFrame(value: unknown): RemotePluginPanelPushFrame | null {
   if (value.type === 'push' && 'push' in value) {
     return { type: 'push', push: value.push }
   }
-  return value.type === 'end' ? { type: 'end' } : null
+  if (value.type !== 'end') {
+    return null
+  }
+  return 'reason' in value && typeof value.reason === 'string'
+    ? { type: 'end', reason: value.reason }
+    : { type: 'end' }
 }
 
 /** A paired server's push stream for one panel session, shared by that session's frames. */
 function subscribeRemotePanelPush(
   environmentId: string,
   sessionToken: string,
-  listener: (push: unknown) => void
+  listener: (push: unknown) => void,
+  onSessionEnd?: () => void
 ): () => void {
   const target = { kind: 'environment' as const, environmentId }
   let stopped = false
+  let ready = false
   let subscriptionId: string | null = null
   let unsubscribe: (() => void) | null = null
+  // Why only after ready, or on an explicit refusal: a host without the stream must not loop reloads.
+  const ended = (refused: boolean): void => {
+    if (!stopped && (ready || refused)) {
+      stopped = true
+      stop()
+      onSessionEnd?.()
+    }
+  }
   const stop = (): void => {
     unsubscribe?.()
     unsubscribe = null
@@ -104,18 +126,25 @@ function subscribeRemotePanelPush(
     {
       onEvent: (result) => {
         const frame = readPushFrame(result)
-        if (stopped || !frame) {
+        if (!frame) {
           return
         }
         if (frame.type === 'ready') {
           subscriptionId = frame.subscriptionId
-        } else if (frame.type === 'push') {
+          ready = true
+          // Stopped before the host answered: end the host's stream now that it has an id.
+          if (stopped) {
+            stop()
+          }
+        } else if (!stopped && frame.type === 'push') {
           listener(frame.push)
+        } else if (!stopped && frame.type === 'end') {
+          ended(frame.reason === 'invalid panel session')
         }
       },
-      // A host without the stream, or a dropped one, leaves the panel working without pushes.
-      onError: () => undefined,
-      onClose: () => undefined
+      // A dropped stream after it worked means the session went with its connection.
+      onError: () => ended(false),
+      onClose: () => ended(false)
     }
   )
     .then((handle) => {
@@ -153,8 +182,8 @@ export function remotePluginPanelTransport(environmentId: string): PluginPanelTr
         )
         return image ? { contentType: image.contentType, bytes: base64Bytes(image.body) } : null
       },
-      subscribePanelPush: (sessionToken, listener) =>
-        subscribeRemotePanelPush(environmentId, sessionToken, listener)
+      subscribePanelPush: (sessionToken, listener, onSessionEnd) =>
+        subscribeRemotePanelPush(environmentId, sessionToken, listener, onSessionEnd)
     }
     remoteTransports.set(environmentId, transport)
   }

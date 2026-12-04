@@ -89,7 +89,10 @@ export function usePluginFrameEntry(
             fail()
             return
           }
-          notePluginFrameIsolation(result.guest !== undefined)
+          // Why local only: a paired server's old srcdoc fallback says nothing about this window.
+          if (!environmentId) {
+            notePluginFrameIsolation(result.guest !== undefined)
+          }
           // Why the guest URL too: it is the document a guest loads, so a new one must remount.
           const identity = `${result.guest?.url ?? ''}\0${result.html}`
           const changed = identity !== currentHtml

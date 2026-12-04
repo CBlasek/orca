@@ -5,6 +5,7 @@ import {
 } from '../../../../shared/plugins/frames/remote-plugin-frame'
 import type { PluginFrameTheme } from '../../../../shared/plugins/frames/plugin-frame-bridge'
 import { bufferedResponse, notFound } from '../frame-serving/plugin-frame-responses'
+import { readRemoteGuestOrcaFile } from './plugin-frame-remote-orca-files'
 
 /**
  * Guests of plugins that run on a paired server. The guest still runs here, in its own locked-down
@@ -62,12 +63,40 @@ function isNavigationRequest(request: Request): boolean {
   )
 }
 
-/** The protocol handler of one remote guest partition. */
+// Why a cap: every relayed file is one RPC on the control socket terminals also use.
+const MAX_IN_FLIGHT_ASSETS = 6
+
+function createLimiter(limit: number): <T>(run: () => Promise<T>) => Promise<T> {
+  let active = 0
+  const waiting: (() => void)[] = []
+  return async (run) => {
+    if (active >= limit) {
+      await new Promise<void>((resolve) => waiting.push(resolve))
+    }
+    active += 1
+    try {
+      return await run()
+    } finally {
+      active -= 1
+      waiting.shift()?.()
+    }
+  }
+}
+
+const unavailable = (): Response =>
+  new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+
+/**
+ * The protocol handler of one remote guest partition. With `readDeclarativeRuntime`, Orca's own
+ * `__orca/` files come from this desktop, so they match the host that drives the panel.
+ */
 export function createRemotePluginFrameRequestHandler(
   sessionFrameKey: string,
   fetchAsset: RemotePluginFrameAssetFetch,
-  currentTheme: () => PluginFrameTheme | null
+  currentTheme: () => PluginFrameTheme | null,
+  readDeclarativeRuntime?: () => Promise<Uint8Array>
 ): (request: Request) => Promise<Response> {
+  const limit = createLimiter(MAX_IN_FLIGHT_ASSETS)
   return async (request) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405 })
@@ -77,22 +106,31 @@ export function createRemotePluginFrameRequestHandler(
     if (!target || target.frameKey !== sessionFrameKey || !frame) {
       return notFound()
     }
+    if (target.reserved && readDeclarativeRuntime) {
+      const file = await readRemoteGuestOrcaFile(target.segments, request.url, {
+        readDeclarativeRuntime,
+        currentTheme
+      })
+      return file ? bufferedResponse(request, file.contentType, file.bytes) : notFound()
+    }
     const url = new URL(request.url)
     // Why the decoded segments re-encoded: the server parses the path exactly as a local guest's.
     const path = `${target.segments.map(encodeURIComponent).join('/')}${url.search}`
     let asset: RemotePluginFrameAsset | null
     try {
-      asset = await fetchAsset(frame, {
-        path,
-        navigate: isNavigationRequest(request),
-        theme: currentTheme()
-      })
+      asset = await limit(() =>
+        fetchAsset(frame, { path, navigate: isNavigationRequest(request), theme: currentTheme() })
+      )
     } catch (error) {
       console.warn(
         `[plugins] ${frame.pluginKey} on ${frame.environmentId}: frame asset ${target.segments.join('/')} failed:`,
         error instanceof Error ? error.message : String(error)
       )
-      return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+      return unavailable()
+    }
+    // A busy or restarting server is worth a retry; anything else is simply not there.
+    if (asset?.status === 503) {
+      return unavailable()
     }
     if (!asset || asset.status !== 200 || typeof asset.body !== 'string') {
       return notFound()

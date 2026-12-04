@@ -140,7 +140,8 @@ async function configureSession(frameKey: string): Promise<Session> {
       createRemotePluginFrameRequestHandler(
         frameKey,
         fetchRemotePluginFrameAsset,
-        currentPluginFrameThemeSnapshot
+        currentPluginFrameThemeSnapshot,
+        readDeclarativeRuntime
       )
     )
   } else if (!sess.protocol.isProtocolHandled(PLUGIN_FRAME_SCHEME)) {

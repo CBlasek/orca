@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   discoverPlugins,
   isInvalidDiscoveredPlugin,
@@ -158,6 +158,27 @@ describe('remote plugin panel guests', () => {
     )
     const crossed = await other(new Request(`orca-plugin-frame://${guest.frameKey}/src/label.ts`))
     expect(crossed.status).toBe(404)
+  })
+
+  it('serves Orca’s own guest files from the desktop, never the server', async () => {
+    const frameKey = pluginFrameKey(remotePluginFrameIdentity('hades', 'local.board'))
+    registerRemotePluginFrame(frameKey, { environmentId: 'hades', pluginKey: 'local.board' })
+    const relay = vi.fn(() => Promise.reject(new Error('must not relay')))
+    const handler = createRemotePluginFrameRequestHandler(
+      frameKey,
+      relay,
+      () => null,
+      () => Promise.resolve(new TextEncoder().encode('export const desktop = 1\n'))
+    )
+    const at = (path: string): Promise<Response> =>
+      handler(new Request(`orca-plugin-frame://${frameKey}/${path}`))
+    expect(await (await at('__orca/orca-runtime.mjs')).text()).toBe('export const desktop = 1\n')
+    const host = await at('__orca/declarative-host.html?entry=src%2Fpanel.tsx')
+    expect(host.status).toBe(200)
+    expect(await host.text()).toContain('/src/panel.tsx')
+    expect((await at('__orca/declarative-host.html?entry=..%2Fx.tsx')).status).toBe(404)
+    expect((await at('__orca/declarative-host.html?entry=https%3A%2F%2Fx.tsx')).status).toBe(404)
+    expect(relay).not.toHaveBeenCalled()
   })
 
   it('stops relaying once the server is forgotten', async () => {

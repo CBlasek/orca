@@ -39,6 +39,8 @@ import {
 type PushChannel = {
   pluginKey: string
   deliver: (push: PluginPanelPush) => void
+  /** The session ended (not the listener stopping). */
+  onSessionClosed?: () => void
 }
 
 export type PluginPanelBridgeDependencies = {
@@ -79,8 +81,13 @@ export class PluginPanelBridge {
   constructor(private readonly deps: PluginPanelBridgeDependencies) {}
 
   /** A renderer listens to one open panel; the returned function stops it. */
-  open(caller: PluginPanelCaller, pluginKey: string, deliver: PushChannel['deliver']): () => void {
-    const channel: PushChannel = { pluginKey, deliver }
+  open(
+    caller: PluginPanelCaller,
+    pluginKey: string,
+    deliver: PushChannel['deliver'],
+    onSessionClosed?: () => void
+  ): () => void {
+    const channel: PushChannel = { pluginKey, deliver, onSessionClosed }
     this.channels.set(caller.id, channel)
     void this.replay(caller.id)
     return () => {
@@ -92,7 +99,9 @@ export class PluginPanelBridge {
 
   /** The session ended: its channel goes and its in-flight requests see `signal` abort. */
   close(panelId: string): void {
+    const channel = this.channels.get(panelId)
     this.channels.delete(panelId)
+    channel?.onSessionClosed?.()
     this.subscriptions.delete(panelId)
     this.replays.delete(panelId)
     this.lifetimes.get(panelId)?.abort()
