@@ -269,3 +269,36 @@ export const PluginCatalogAddParams = lazyZodSchema(() =>
 export const PluginCatalogRemoveParams = lazyZodSchema(() =>
   z.object({ catalog: installInputParam })
 )
+
+/** A paired desktop opens a declarative (or isolated) panel guest that runs on its own machine. */
+export const PluginOpenRemoteFrameParams = lazyZodSchema(() =>
+  z.object({
+    pluginKey: z.string().min(1),
+    panelId: z.string().min(1)
+  })
+)
+
+/** One `orca-plugin-frame://` request a paired desktop's remote guest made, relayed to its host. */
+export const PluginFrameAssetParams = lazyZodSchema(() =>
+  z.object({
+    pluginKey: z.string().min(1),
+    /** Path and query inside the plugin's frame origin, without a leading slash. */
+    path: z.string().min(1).max(4096),
+    navigate: z.boolean().optional(),
+    theme: z
+      .object({ colorScheme: z.enum(['light', 'dark']), tokens: z.string().max(16 * 1024) })
+      .optional()
+  })
+)
+
+/** Checked by the same schemas as the desktop IPC (plugin-panel-state.ts, plugin-panel-image.ts). */
+export const PluginPanelStateParams = lazyZodSchema(() => z.unknown())
+export const PluginPanelImageParams = lazyZodSchema(() => z.unknown())
+
+export const PluginPanelPushParams = lazyZodSchema(() =>
+  z.object({ sessionToken: z.string().min(1).max(256) })
+)
+
+export const PluginPanelPushUnsubscribeParams = lazyZodSchema(() =>
+  z.object({ subscriptionId: z.string().min(1).max(256) })
+)

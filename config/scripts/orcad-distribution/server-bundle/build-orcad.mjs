@@ -231,6 +231,12 @@ cpSync(join(ROOT, 'resources', 'licenses', 'ripgrep'), join(OUT_DIR, 'ripgrep', 
 cpSync(join(ROOT, 'resources', 'native-chat-visuals'), join(OUT_DIR, 'native-chat-visuals'), {
   recursive: true
 })
+// The guest `orca` module a paired desktop's remote declarative panel imports from this host.
+mkdirSync(join(OUT_DIR, 'plugins', 'declarative'), { recursive: true })
+copyFileSync(
+  join(ROOT, 'resources', 'plugins', 'declarative', 'orca-runtime.mjs'),
+  join(OUT_DIR, 'plugins', 'declarative', 'orca-runtime.mjs')
+)
 for (const artifact of ORCAD_COMPUTER_USE_RUNTIME_ARTIFACTS) {
   mkdirSync(dirname(join(OUT_DIR, artifact)), { recursive: true })
   copyFileSync(join(ROOT, 'native', ...artifact.split('/')), join(OUT_DIR, ...artifact.split('/')))

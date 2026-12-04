@@ -39,6 +39,7 @@ import { PLUGIN_VIEW_METHODS } from './plugins/plugin-view'
 import { PLUGIN_DEV_EMIT_METHODS } from './plugins/plugin-dev-emit'
 import { PLUGIN_DEV_REQUEST_METHODS } from './plugins/plugin-dev-request'
 import { PLUGIN_INSTALL_METHODS } from './plugins/plugin-install-methods'
+import { PLUGIN_REMOTE_FRAME_METHODS } from './plugins/plugin-remote-frame-methods'
 import { UPDATER_METHODS } from './updater/updater'
 import { PREFLIGHT_METHODS } from './preflight/preflight'
 import { WORKSPACE_PORT_METHODS } from './workspace-ports/workspace-ports'
@@ -155,6 +156,7 @@ const SERVICE_RPC_METHODS = [
   ...PLUGIN_DEV_EMIT_METHODS,
   ...PLUGIN_DEV_REQUEST_METHODS,
   ...PLUGIN_INSTALL_METHODS,
+  ...PLUGIN_REMOTE_FRAME_METHODS,
   ...UPDATER_METHODS,
   ...PREFLIGHT_METHODS,
   ...WORKSPACE_PORT_METHODS,

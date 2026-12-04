@@ -36,6 +36,7 @@ import {
   subscribeRemoteRuntimeSharedControlRequest
 } from '../connections/runtime-environment-request-connections'
 import { sendSupportRoutedCallOnRuntime } from './runtime-environment-runtime-pinned-send'
+import { isSharedSocketSubscription } from './runtime-environment-shared-socket-subscriptions'
 
 type SupportRoute = {
   environment: KnownRuntimeEnvironment
@@ -76,9 +77,7 @@ export function shouldRouteSubscriptionBySupport(method: string): boolean {
     method === 'accounts.subscribe' ||
     method === 'accounts.antigravityLoginSubscribe' ||
     method === 'notifications.subscribe' ||
-    method === 'files.watch' ||
-    // Every remote chat holds one; share the control socket rather than open a socket per pane.
-    method === 'orchestration.workerApprovalsSubscribe'
+    isSharedSocketSubscription(method)
   )
 }
 

@@ -2,6 +2,7 @@ import { ipcRenderer } from 'electron'
 import { subscribePluginPanelPush } from './plugin-panel-push-bridge'
 import type {
   PluginFrameEntry,
+  PluginFrameGuest,
   PluginFrameTheme
 } from '../../../shared/plugins/frames/plugin-frame-bridge'
 import type { PluginHostCallOutcome } from '../../../shared/plugins/frames/plugin-protocol'
@@ -43,6 +44,14 @@ export const pluginsApi = {
     panelId: string
     theme?: PluginFrameTheme
   }): Promise<PluginFrameEntry | null> => ipcRenderer.invoke('plugins:readPanelEntry', args),
+  prepareRemoteFrameGuest: (args: {
+    environmentId: string
+    pluginKey: string
+    guestPath: string
+    dev?: boolean
+    theme?: PluginFrameTheme
+  }): Promise<PluginFrameGuest | null> =>
+    ipcRenderer.invoke('plugins:prepareRemoteFrameGuest', args),
   readCustomEditorEntry: (args: {
     pluginKey: string
     editorId: string

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PluginFrameGuest } from '../../../../../shared/plugins/frames/plugin-frame-bridge'
 import { currentPluginFrameTheme } from './plugin-panel-design-token-css'
 import { notePluginFrameIsolation } from '@/store/plugins/frames/plugin-frame-isolation'
-import { readRuntimePluginPanel } from '@/runtime/plugins/runtime-plugin-client'
+import { openRuntimePluginPanel } from '@/runtime/plugins/runtime-plugin-client'
 
 export type PluginFrameEntryState =
   | { status: 'loading' }
@@ -34,7 +34,13 @@ export function usePluginFrameEntry(
   environmentId: string | null = null,
   /** A paired server sends no change events: a new key (its plugin list changed) re-reads. */
   remoteReloadKey: string | null = null
-): { entry: PluginFrameEntryState; markUnresponsive: () => void; remountGone: () => void } {
+): {
+  entry: PluginFrameEntryState
+  markUnresponsive: () => void
+  remountGone: () => void
+  /** Re-reads the entry in place: a new session for an unchanged document keeps its frame. */
+  reload: () => void
+} {
   const [entry, setEntry] = useState<PluginFrameEntryState>({ status: 'loading' })
   const remountRef = useRef<() => void>(() => {})
   const reloadRef = useRef<() => void>(() => {})
@@ -65,7 +71,7 @@ export function usePluginFrameEntry(
       // Why panels only remotely: custom editors open this computer's files with its own plugins.
       const pending = environmentId
         ? surface === 'panel'
-          ? readRuntimePluginPanel(environmentId, pluginKey, contributionId)
+          ? openRuntimePluginPanel(environmentId, pluginKey, contributionId, theme)
           : undefined
         : surface === 'panel'
           ? pluginsApi?.readPanelEntry({ pluginKey, panelId: contributionId, theme })
@@ -150,5 +156,6 @@ export function usePluginFrameEntry(
 
   const markUnresponsive = useCallback(() => setEntry({ status: 'unresponsive' }), [])
   const remountGone = useCallback(() => remountRef.current(), [])
-  return { entry, markUnresponsive, remountGone }
+  const reload = useCallback(() => reloadRef.current(), [])
+  return { entry, markUnresponsive, remountGone, reload }
 }

@@ -150,7 +150,7 @@ export function usePluginFrameHost(options: {
 
   // Worker posts, subscribed events and data changes for this panel, while its document lives.
   useEffect(() => {
-    const subscribe = window.api?.plugins?.subscribePanelPush
+    const subscribe = transport.subscribePanelPush
     if (!frameKey || !sessionToken || !subscribe) {
       return
     }
@@ -160,7 +160,7 @@ export function usePluginFrameHost(options: {
         getFrameWindow()?.postMessage(pluginEvent(FRAME_EVENTS.push, push.data), '*')
       }
     })
-  }, [frameKey, getFrameWindow, sessionToken])
+  }, [frameKey, getFrameWindow, sessionToken, transport])
 
   useEffect(() => {
     if (!frameKey || loadedFrameKey !== frameKey) {

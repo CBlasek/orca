@@ -53,7 +53,9 @@ export const ORCAD_CHILD_ENTRY_POINTS = {
   computerSidecar: 'src/main/computer/computer-sidecar.ts',
   googlePdfText: 'src/main/google/google-pdf-text-worker-entry.ts',
   // Forked per plugin worker; orcad runs plugins like the desktop main process.
-  pluginHost: 'src/main/plugins/workers/plugin-host-entry.ts'
+  pluginHost: 'src/main/plugins/workers/plugin-host-entry.ts',
+  // Transpiles a plugin's .ts/.tsx panel modules for a paired desktop's remote panel guest.
+  pluginSourceTranspile: 'src/main/plugins/panels/plugin-source-transpile-worker-entry.ts'
 }
 
 /** Each child ships flat beside orcad.js under its source basename; the runtime resolvers look there. */

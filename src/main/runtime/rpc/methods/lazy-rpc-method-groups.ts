@@ -12,28 +12,11 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
   ...LAZY_INTEGRATION_RPC_METHOD_GROUPS,
   ...LAZY_HOST_RPC_METHOD_GROUPS,
   prefixRpcMethodGroup(['ssh.'], async () => (await import('./ssh/ssh')).SSH_METHODS),
-  prefixRpcMethodGroup(['plugins.'], async () => {
-    const [
-      { PLUGIN_METHODS },
-      { PLUGIN_VIEW_METHODS },
-      { PLUGIN_DEV_EMIT_METHODS },
-      { PLUGIN_DEV_REQUEST_METHODS },
-      { PLUGIN_INSTALL_METHODS }
-    ] = await Promise.all([
-      import('./plugins/plugins'),
-      import('./plugins/plugin-view'),
-      import('./plugins/plugin-dev-emit'),
-      import('./plugins/plugin-dev-request'),
-      import('./plugins/plugin-install-methods')
-    ])
-    return [
-      ...PLUGIN_METHODS,
-      ...PLUGIN_VIEW_METHODS,
-      ...PLUGIN_DEV_EMIT_METHODS,
-      ...PLUGIN_DEV_REQUEST_METHODS,
-      ...PLUGIN_INSTALL_METHODS
-    ]
-  }),
+  prefixRpcMethodGroup(
+    ['plugins.'],
+    async () => (await import('./plugins/plugin-method-group')).loadPluginRpcMethods(),
+    { streamingNames: ['plugins.panelPush'] }
+  ),
   prefixRpcMethodGroup(
     ['updater.'],
     async () => (await import('./updater/updater')).UPDATER_METHODS

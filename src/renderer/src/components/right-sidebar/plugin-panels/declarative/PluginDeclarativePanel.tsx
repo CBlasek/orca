@@ -2,7 +2,12 @@ import React, { useCallback, useLayoutEffect, useRef, useSyncExternalStore } fro
 import { PLUGIN_DECLARATIVE_MESSAGES } from '../../../../../../shared/plugins/declarative/plugin-declarative-message-names'
 import type { PluginFrameGuest } from '../../../../../../shared/plugins/frames/plugin-frame-bridge'
 import { pluginEvent } from '../../../../../../shared/plugins/frames/plugin-protocol'
-import { PLUGIN_FRAME_USER_METHODS } from '../../../../../../shared/plugins/workers/plugin-host-api'
+import {
+  PLUGIN_EXTERNAL_URL_MAX_LENGTH,
+  PLUGIN_EXTERNAL_URL_PROTOCOLS,
+  PLUGIN_FRAME_USER_METHODS
+} from '../../../../../../shared/plugins/workers/plugin-host-api'
+import { usePluginPanelTransport } from '../../../plugins/frames/plugin-panel-transport'
 import { PluginDeclarativeView } from '@/components/plugins/declarative/PluginDeclarativeView'
 import type { PluginDeclarativeEmit } from '@/components/plugins/declarative/PluginDeclarativeControls'
 import { callPanelActionViaPreload } from '../../../plugins/frames/plugin-frame-host'
@@ -33,6 +38,21 @@ type PluginDeclarativePanelProps = {
   onUnresponsive: () => void
   /** Dev folder: saves swap the guest under this panel, keeping its last tree and memory atoms. */
   hotReload?: boolean
+}
+
+function openRemotePanelLink(href: string): void {
+  let url: URL
+  try {
+    url = new URL(href)
+  } catch {
+    return
+  }
+  if (
+    href.length <= PLUGIN_EXTERNAL_URL_MAX_LENGTH &&
+    PLUGIN_EXTERNAL_URL_PROTOCOLS.includes(url.protocol)
+  ) {
+    void window.api?.shell?.openUrl?.(url.toString()).catch(() => undefined)
+  }
 }
 
 function subscribeDocumentVisibility(onChange: () => void): () => void {
@@ -94,6 +114,7 @@ export function PluginDeclarativePanel({
     return () => frame?.removeEventListener('did-start-loading', resetDocument)
   }, [frameKey, resetDocument])
   const loadImage = usePluginDeclarativeImages(sessionToken)
+  const transport = usePluginPanelTransport()
   const sessionTokenRef = useRef(sessionToken)
   useLayoutEffect(() => {
     sessionTokenRef.current = sessionToken
@@ -141,7 +162,10 @@ export function PluginDeclarativePanel({
   // must have settled, and main keeps the URL allowlist and rate limit.
   const onOpenLink = (href: string, gestureId: string): void => {
     const token = sessionTokenRef.current
-    if (token && isGestureSettled(gestureId)) {
+    if (token && isGestureSettled(gestureId) && transport.environmentId) {
+      // A paired server never opens a browser for this window's click; the link opens here.
+      openRemotePanelLink(href)
+    } else if (token && isGestureSettled(gestureId)) {
       void callPanelActionViaPreload({
         sessionToken: token,
         action: PLUGIN_FRAME_USER_METHODS.openExternal,

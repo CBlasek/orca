@@ -26,6 +26,11 @@ import {
 import { setPluginFrameGuestHooks } from './plugin-frame-guest-registry'
 import { installPluginFrameGuestDiagnostics } from './plugin-frame-guest-diagnostics'
 import { currentPluginFrameThemeSnapshot } from './plugin-frame-theme-snapshot'
+import {
+  createRemotePluginFrameRequestHandler,
+  fetchRemotePluginFrameAsset,
+  findRemotePluginFrame
+} from './plugin-frame-remote-guests'
 
 /**
  * One locked-down session per plugin for its `<webview>` frames (plugin-isolated-frames.md):
@@ -128,7 +133,17 @@ async function configureSession(frameKey: string): Promise<Session> {
     proxyRules: `127.0.0.1:${port}`,
     proxyBypassRules: '<-loopback>'
   })
-  if (!sess.protocol.isProtocolHandled(PLUGIN_FRAME_SCHEME)) {
+  const remote = findRemotePluginFrame(frameKey)
+  if (remote && !sess.protocol.isProtocolHandled(PLUGIN_FRAME_SCHEME)) {
+    sess.protocol.handle(
+      PLUGIN_FRAME_SCHEME,
+      createRemotePluginFrameRequestHandler(
+        frameKey,
+        fetchRemotePluginFrameAsset,
+        currentPluginFrameThemeSnapshot
+      )
+    )
+  } else if (!sess.protocol.isProtocolHandled(PLUGIN_FRAME_SCHEME)) {
     sess.protocol.handle(
       PLUGIN_FRAME_SCHEME,
       createPluginFrameRequestHandler(
@@ -222,11 +237,19 @@ export async function preparePluginFrameGuest(
   }
 }
 
+/** Starts (once) the locked-down session of a frame key; remote guests reuse it. */
+export function ensurePluginFrameSession(frameKey: string, pluginKey: string): Promise<Session> {
+  pluginKeyByFrameKey.set(frameKey, pluginKey)
+  return ensureSession(frameKey)
+}
+
+function isServedFrameKey(frameKey: string): boolean {
+  return findApprovedPluginByFrameKey(frameKey) !== null || findRemotePluginFrame(frameKey) !== null
+}
+
 function admitAttach(partition: string, src: string): boolean {
   const frameKey = pluginFrameAttachKey(readPluginFramePartitionKey(partition), src)
-  return (
-    frameKey !== null && readyKeys.has(frameKey) && findApprovedPluginByFrameKey(frameKey) !== null
-  )
+  return frameKey !== null && readyKeys.has(frameKey) && isServedFrameKey(frameKey)
 }
 
 function attachGuest(guest: WebContents, host: WebContents): boolean {
@@ -288,7 +311,8 @@ export async function clearPluginFrameStorage(pluginKey: string): Promise<void> 
  *  and a kill-listed one loses its storage too. */
 export async function revokeUnapprovedPluginFrames(): Promise<void> {
   for (const [frameKey, pending] of sessionsByKey) {
-    if (findApprovedPluginByFrameKey(frameKey)) {
+    // A paired server's guests answer to that server's approvals, not this computer's.
+    if (findApprovedPluginByFrameKey(frameKey) || findRemotePluginFrame(frameKey)) {
       continue
     }
     let sess: Session
