@@ -47,7 +47,7 @@ export const PLUGIN_REMOTE_FRAME_STREAMING_METHOD_NAMES = ['plugins.panelPush'] 
 export const PLUGIN_REMOTE_FRAME_METHODS = [
   defineMethod({
     name: 'plugins.openRemoteFrame',
-    permission: 'workspace',
+    permission: 'host-admin',
     params: PluginOpenRemoteFrameParams,
     handler: async (params, context): Promise<RemotePluginFrameOpen | null> => {
       const service = requirePluginService()
@@ -81,8 +81,9 @@ export const PLUGIN_REMOTE_FRAME_METHODS = [
     }
   }),
   defineMethod({
+    // Why host-admin: it reads any approved plugin's files; panel calls already need host-admin.
     name: 'plugins.frameAsset',
-    permission: 'workspace',
+    permission: 'host-admin',
     params: PluginFrameAssetParams,
     handler: async (params): Promise<RemotePluginFrameAsset> => {
       const service = requirePluginService()
@@ -144,29 +145,42 @@ export const PLUGIN_REMOTE_FRAME_METHODS = [
       await new Promise<void>((resolve) => {
         let ended = false
         let stop: (() => void) | null = null
-        const end = (): void => {
+        const sessionAlive = (): boolean =>
+          service.panels.sessionCaller(owner, params.sessionToken) !== null
+        const end = (reason?: string): void => {
           if (ended) {
             return
           }
           ended = true
           stop?.()
-          emit({ type: 'end' })
+          emit(reason ? { type: 'end', reason } : { type: 'end' })
           resolve()
         }
-        runtime.registerSubscriptionCleanup(subscriptionId, end, connectionId)
-        context.signal?.addEventListener('abort', end, { once: true })
+        runtime.registerSubscriptionCleanup(subscriptionId, () => end(), connectionId)
+        context.signal?.addEventListener('abort', () => end(), { once: true })
         void service.panelBridge
-          .open(session.caller, session.pluginKey, (push) => {
-            if (!ended) {
-              emit({ type: 'push', push })
-            }
-          })
+          .open(
+            session.caller,
+            session.pluginKey,
+            (push) => {
+              if (!ended) {
+                emit({ type: 'push', push })
+              }
+            },
+            // Revoked, reloaded or disabled: the desktop re-opens the panel.
+            () => end('invalid panel session')
+          )
           .then((stopChannel) => {
             if (ended) {
               stopChannel()
               return
             }
             stop = stopChannel
+            // The session may have closed while the channel opened.
+            if (!sessionAlive()) {
+              end('invalid panel session')
+              return
+            }
             emit({ type: 'ready', subscriptionId })
           })
           .catch(() => end())
@@ -177,9 +191,13 @@ export const PLUGIN_REMOTE_FRAME_METHODS = [
     name: 'plugins.panelPushUnsubscribe',
     permission: 'host-admin',
     params: PluginPanelPushUnsubscribeParams,
-    handler: async (params, { runtime }) => {
-      runtime.cleanupSubscription(params.subscriptionId)
-      return { unsubscribed: true }
+    handler: async (params, { runtime, connectionId }) => {
+      // Only the connection that opened a stream may end it.
+      const unsubscribed = runtime.cleanupSubscriptionIfOwnedByConnection(
+        params.subscriptionId,
+        connectionId
+      )
+      return { unsubscribed }
     }
   })
 ]

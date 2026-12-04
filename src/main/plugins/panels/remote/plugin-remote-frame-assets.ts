@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PluginFrameTheme } from '../../../../shared/plugins/frames/plugin-frame-bridge'
@@ -40,15 +39,18 @@ function findApprovedPluginByFrameKey(
 
 // orcad ships the runtime next to its server bundle; the desktop app and a checkout keep it in
 // resources/ two levels above the main bundle.
-function readDeclarativeRuntime(): Promise<Uint8Array> {
+async function readDeclarativeRuntime(): Promise<Uint8Array> {
   const bundleDir = resolveMainBundleDir(__dirname)
-  const path = [
+  for (const path of [
     join(bundleDir, 'plugins', 'declarative', 'orca-runtime.mjs'),
     join(bundleDir, '..', '..', 'resources', 'plugins', 'declarative', 'orca-runtime.mjs')
-  ].find((candidate) => existsSync(candidate))
-  return path
-    ? readFile(path)
-    : Promise.reject(new Error('the declarative panel runtime is not installed on this host'))
+  ]) {
+    const bytes = await readFile(path).catch(() => null)
+    if (bytes) {
+      return bytes
+    }
+  }
+  throw new Error('the declarative panel runtime is not installed on this host')
 }
 
 type FrameRequestHandler = (request: Request) => Promise<Response>

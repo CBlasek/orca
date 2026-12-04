@@ -48,7 +48,8 @@ function useRemotePanelReloadKey(panel: ActivePluginPanel | null): string | null
   const plugin = panel?.runtimeEnvironmentId
     ? plugins.find((entry) => entry.pluginKey === panel.pluginKey)
     : undefined
-  return plugin ? `${plugin.version}\0${plugin.status}\0${JSON.stringify(plugin.panels)}` : null
+  // Why not status: a worker restart or idle reap must not reopen (and flash) an open panel.
+  return plugin ? `${plugin.version}\0${JSON.stringify(plugin.panels)}` : null
 }
 
 function PluginPanel({ tabKey }: PluginPanelProps): React.JSX.Element {
@@ -74,9 +75,12 @@ function PluginPanel({ tabKey }: PluginPanelProps): React.JSX.Element {
 
 const SESSION_RECOVERY_INTERVAL_MS = 5_000
 
+const INVALID_PANEL_SESSION = 'invalid panel session'
+
 /**
  * A paired server ends a panel's session with the connection that opened it (a reconnect, a
- * server restart); the next refused call re-opens the panel, at most once per few seconds.
+ * server restart). A refused call, a refused state read or write, or the end of the push stream
+ * re-opens the panel, at most once per few seconds.
  */
 function useSessionRecoveringTransport(
   environmentId: string | null,
@@ -88,22 +92,37 @@ function useSessionRecoveringTransport(
       return base
     }
     let lastRecovery = 0
+    const recover = (): void => {
+      const now = Date.now()
+      if (now - lastRecovery > SESSION_RECOVERY_INTERVAL_MS) {
+        lastRecovery = now
+        sessionLost.current?.()
+      }
+    }
+    const subscribe = base.subscribePanelPush
     return {
       ...base,
       panelAction: async (call) => {
         const outcome = await base.panelAction(call)
-        const now = Date.now()
         if (
           !outcome.ok &&
           outcome.code === 'invalid_request' &&
-          outcome.error === 'invalid panel session' &&
-          now - lastRecovery > SESSION_RECOVERY_INTERVAL_MS
+          outcome.error === INVALID_PANEL_SESSION
         ) {
-          lastRecovery = now
-          sessionLost.current?.()
+          recover()
         }
         return outcome
-      }
+      },
+      panelState: async (request) => {
+        const result = await base.panelState(request)
+        if (result && !result.ok && result.error === INVALID_PANEL_SESSION) {
+          recover()
+        }
+        return result
+      },
+      subscribePanelPush: subscribe
+        ? (sessionToken, listener) => subscribe(sessionToken, listener, recover)
+        : null
     }
   }, [environmentId, sessionLost])
 }
