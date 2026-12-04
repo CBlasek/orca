@@ -19,7 +19,8 @@ import { registerLazyIpcHandleGroup } from '../lazy-ipc-handle-group'
 
 const PLUGIN_FRAME_ENTRY_IPC_CHANNELS = [
   'plugins:readPanelEntry',
-  'plugins:readCustomEditorEntry'
+  'plugins:readCustomEditorEntry',
+  'plugins:prepareRemoteFrameGuest'
 ] as const
 let stopActiveKillListWatch: (() => void) | null = null
 const PLUGIN_MANAGEMENT_IPC_CHANNELS = [

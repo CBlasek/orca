@@ -139,3 +139,16 @@ press on a stationary Orca-drawn control grants one call (see
   dialog left open while the plugin is disabled or uninstalled writes nothing. Dialogs and rate budgets bind
   to the window whose frame made the call (its WebContents travels with the IPC call).
 - `orca.locale`: Orca's UI locale from `hello` (guests' `navigator.language` follows the OS).
+
+## Panels of a paired server's plugins
+
+When the focused workspace lives on a paired server, its plugins' panels still run as guests on
+the desktop, but in a partition of their own per server and plugin (the frame key hashes the
+server id with the plugin key). The server issues the panel session (`plugins.openRemoteFrame`)
+and names the guest's first document. Every `orca-plugin-frame://` request of that guest is relayed
+to the server's `plugins.frameAsset`, which answers it with the same handler a local guest's
+partition uses (containment, tree integrity, transpiling, `__orca/` files); the desktop re-applies
+the guest headers, including the CSP, and refuses one file over 4 MiB. Host calls, persisted
+components-panel atoms, images and pushes (`plugins.panelAction`, `plugins.panelState`,
+`plugins.panelImage`, `plugins.panelPush`) go to the same server over the socket that owns the
+session; user-gesture methods stay refused there, and Link clicks open on the desktop.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
+import { usePluginPanelTransport } from '../../../plugins/frames/plugin-panel-transport'
 
 // A panel draws a handful of images; the cap only bounds a plugin that cycles through many.
 const MAX_CACHED_IMAGES = 64
@@ -11,6 +12,8 @@ export function usePluginDeclarativeImages(
   sessionToken: string | null
 ): (path: string) => Promise<string | null> {
   const cache = useRef(new Map<string, Promise<string | null>>())
+  // Why: a paired server's panel reads its images from that server's plugin folder.
+  const transport = usePluginPanelTransport()
   useEffect(() => {
     const entries = cache.current
     return () => {
@@ -26,11 +29,11 @@ export function usePluginDeclarativeImages(
       if (known) {
         return known
       }
-      const read = window.api?.plugins?.panelImage
-      if (!sessionToken || !read || cache.current.size >= MAX_CACHED_IMAGES) {
+      if (!sessionToken || cache.current.size >= MAX_CACHED_IMAGES) {
         return Promise.resolve(null)
       }
-      const pending = read({ sessionToken, path })
+      const pending = transport
+        .panelImage({ sessionToken, path })
         .then((image) =>
           // Copied: a Blob needs bytes backed by a plain ArrayBuffer.
           image
@@ -43,6 +46,6 @@ export function usePluginDeclarativeImages(
       cache.current.set(path, pending)
       return pending
     },
-    [sessionToken]
+    [sessionToken, transport]
   )
 }

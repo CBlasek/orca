@@ -9,6 +9,10 @@ import {
 import type { PluginPanelStateSnapshot } from '../../../../../../shared/plugins/declarative/plugin-declarative-panel-state'
 import { useAppStore } from '@/store/index'
 import { createPluginDeclarativeRetainedMemory } from './plugin-declarative-retained-memory'
+import {
+  usePluginPanelTransport,
+  type PluginPanelTransport
+} from '../../../plugins/frames/plugin-panel-transport'
 
 type SendToGuest = (event: string, payload: unknown) => void
 
@@ -16,14 +20,16 @@ type SendToGuest = (event: string, payload: unknown) => void
 const HYDRATIONS_KEPT = 8
 
 async function readState(
+  transport: PluginPanelTransport,
   sessionToken: string | null,
   workspace: string | null
 ): Promise<PluginPanelStateSnapshot | null> {
-  const panelState = window.api?.plugins?.panelState
-  if (!sessionToken || !panelState) {
+  if (!sessionToken) {
     return null
   }
-  const result = await panelState({ op: 'read', sessionToken, workspace }).catch(() => null)
+  const result = await transport
+    .panelState({ op: 'read', sessionToken, workspace })
+    .catch(() => null)
   return result?.ok && result.state ? result.state : null
 }
 
@@ -43,6 +49,8 @@ export function usePluginDeclarativeState(options: {
 }): { onGuestEvent: (event: string, payload: unknown) => void } {
   const { panelId, sessionToken, visible, sendToGuest } = options
   const hotReload = options.hotReload === true
+  // Why: a paired server's panel keeps its atoms on that server, beside its session.
+  const transport = usePluginPanelTransport()
   const workspace = useAppStore((state) => state.activeWorktreeId)
   const [retained] = useState(createPluginDeclarativeRetainedMemory)
   // The document already seeded: a workspace re-hydrate must not roll its memory atoms back.
@@ -62,7 +70,7 @@ export function usePluginDeclarativeState(options: {
       return
     }
     let cancelled = false
-    void readState(latest.current.sessionToken, workspace).then((state) => {
+    void readState(transport, latest.current.sessionToken, workspace).then((state) => {
       if (cancelled) {
         return
       }
@@ -90,7 +98,7 @@ export function usePluginDeclarativeState(options: {
     return () => {
       cancelled = true
     }
-  }, [hotReload, hydrations, readyDocument, retained, workspace])
+  }, [hotReload, hydrations, readyDocument, retained, transport, workspace])
 
   useEffect(() => {
     if (readyDocument) {
@@ -115,9 +123,8 @@ export function usePluginDeclarativeState(options: {
       }
       if (event === PLUGIN_DECLARATIVE_MESSAGES.persist) {
         const persist = pluginDeclarativePersistPayloadSchema.safeParse(payload)
-        const panelState = window.api?.plugins?.panelState
         const token = latest.current.sessionToken
-        if (persist.success && panelState && token) {
+        if (persist.success && token) {
           const { hydration } = persist.data
           // Why: after a switch, a write made before it still belongs to the old workspace.
           const target =
@@ -127,12 +134,14 @@ export function usePluginDeclarativeState(options: {
           if (target === undefined) {
             return
           }
-          void panelState({
-            op: 'write',
-            sessionToken: token,
-            workspace: target,
-            entries: persist.data.entries
-          }).catch(() => undefined)
+          void transport
+            .panelState({
+              op: 'write',
+              sessionToken: token,
+              workspace: target,
+              entries: persist.data.entries
+            })
+            .catch(() => undefined)
         }
       }
     }

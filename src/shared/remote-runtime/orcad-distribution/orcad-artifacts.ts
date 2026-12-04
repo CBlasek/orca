@@ -288,6 +288,10 @@ export const ORCAD_ARTIFACTS: readonly OrcadArtifact[] = [
   { filename: 'google-pdf-text-worker-entry.js' },
   // Each plugin worker is a fork of this host.
   { filename: 'plugin-host-entry.js' },
+  // Transpiles plugin panel modules served to a paired desktop's remote panel guest.
+  { filename: 'plugin-source-transpile-worker-entry.js' },
+  // The guest `orca` module of a paired desktop's remote declarative panel.
+  { filename: 'plugins/declarative/orca-runtime.mjs' },
   // The forked computer sidecar finds platform runtimes beside itself (#31777).
   { filename: ORCAD_COMPUTER_SIDECAR_ENTRY },
   ...ORCAD_COMPUTER_USE_RUNTIME_ARTIFACTS.map((filename) => ({ filename })),

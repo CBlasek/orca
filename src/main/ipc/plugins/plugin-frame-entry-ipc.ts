@@ -6,6 +6,9 @@ import type { Store } from '../../persistence/loading-store/store'
 import type { PluginService } from '../../plugins/plugin-service'
 import { bindPluginPanelOwnerLifecycle } from '../../plugins/panels/panel-lifetime/plugin-panel-owner-lifecycle'
 import { preparePluginFrameGuest } from '../../plugins/panels/guest-isolation/plugin-frame-guest-sessions'
+import { prepareRemotePluginFrameGuest } from '../../plugins/panels/guest-isolation/plugin-frame-remote-guest-prepare'
+import { configureRemotePluginFrameAssets } from '../../plugins/panels/guest-isolation/plugin-frame-remote-guests'
+import type { RemotePluginFrameAsset } from '../../../shared/plugins/frames/remote-plugin-frame'
 import { isPluginFrameIsolationEnabled } from '../../plugins/panels/guest-isolation/plugin-frame-isolation'
 import {
   notePluginFrameTheme,
@@ -30,7 +33,65 @@ const readCustomEditorEntryArgsSchema = lazyZodSchema(() =>
   })
 )
 
+const prepareRemoteFrameGuestArgsSchema = lazyZodSchema(() =>
+  z.object({
+    environmentId: z.string().min(1).max(256),
+    pluginKey: z.string().min(1).max(256),
+    guestPath: z.string().min(1).max(4096),
+    dev: z.boolean().optional(),
+    theme: pluginFrameThemeSchema.optional()
+  })
+)
+
 export { rendererPanelOwner }
+
+function readRemotePluginFrameAsset(value: unknown): RemotePluginFrameAsset | null {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('status' in value) ||
+    !('contentType' in value) ||
+    !('body' in value) ||
+    typeof value.status !== 'number' ||
+    typeof value.contentType !== 'string' ||
+    typeof value.body !== 'string'
+  ) {
+    return null
+  }
+  return { status: value.status, contentType: value.contentType, body: value.body }
+}
+
+let remoteAssetsConfigured = false
+
+/** Remote guests fetch their files over the paired server's transport, loaded on first use. */
+function ensureRemoteFrameAssets(): void {
+  if (remoteAssetsConfigured) {
+    return
+  }
+  remoteAssetsConfigured = true
+  configureRemotePluginFrameAssets(async (frame, args) => {
+    const [{ callRuntimeEnvironment }, { getRuntimeEnvironmentRegistryRoot }] = await Promise.all([
+      import('../runtime-environments/requests/runtime-environment-transport-routing'),
+      import('../runtime-environments/catalog/runtime-environment-registry-root')
+    ])
+    const response = await callRuntimeEnvironment(
+      getRuntimeEnvironmentRegistryRoot(),
+      frame.environmentId,
+      'plugins.frameAsset',
+      {
+        pluginKey: frame.pluginKey,
+        path: args.path,
+        navigate: args.navigate,
+        ...(args.theme ? { theme: args.theme } : {})
+      },
+      30_000
+    )
+    if (!response.ok) {
+      throw new Error(response.error.message)
+    }
+    return readRemotePluginFrameAsset(response.result)
+  })
+}
 
 type FrameRequest = { pluginKey: string; surface: 'panel' | 'editor'; id: string }
 
@@ -79,6 +140,18 @@ export function registerPluginFrameEntryHandlers(
       surface: 'panel',
       id: parsed.panelId
     })
+  })
+
+  // A paired server's panel: its session came from that server (plugins.openRemoteFrame); this
+  // only prepares the local guest that loads its files from there.
+  ipc.handle('plugins:prepareRemoteFrameGuest', async (_event, args: unknown) => {
+    const parsed = prepareRemoteFrameGuestArgsSchema.parse(args)
+    notePluginFrameTheme(parsed.theme)
+    if (!isPluginFrameIsolationEnabled(store.getSettings())) {
+      return null
+    }
+    ensureRemoteFrameAssets()
+    return prepareRemotePluginFrameGuest(parsed)
   })
 
   ipc.handle('plugins:readCustomEditorEntry', (event, args: unknown) => {

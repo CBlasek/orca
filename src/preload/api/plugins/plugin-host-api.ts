@@ -18,6 +18,7 @@ import type {
 import type { PluginTerminalThemeRegistration } from '../../../shared/plugins/artifacts/plugin-terminal-theme-artifact'
 import type {
   PluginFrameEntry,
+  PluginFrameGuest,
   PluginFrameTheme
 } from '../../../shared/plugins/frames/plugin-frame-bridge'
 import type { PluginHostCallOutcome } from '../../../shared/plugins/frames/plugin-protocol'
@@ -171,6 +172,15 @@ export type PluginsApi = {
     panelId: string
     theme?: PluginFrameTheme
   }) => Promise<PluginFrameEntry | null>
+  /** The local guest of a paired server's panel, whose session that server issued; null when
+   *  isolated frames are off or unavailable. */
+  prepareRemoteFrameGuest?: (args: {
+    environmentId: string
+    pluginKey: string
+    guestPath: string
+    dev?: boolean
+    theme?: PluginFrameTheme
+  }) => Promise<PluginFrameGuest | null>
   /** CSP-wrapped custom editor HTML and its host-call session; null if missing or disabled. */
   readCustomEditorEntry?: (args: {
     pluginKey: string

@@ -24,7 +24,8 @@ import {
 import { setRemotePluginPanelHealth } from '@/store/plugins/catalog/remote-plugin-catalog'
 import {
   pluginPanelTransportFor,
-  PluginPanelTransportContext
+  PluginPanelTransportContext,
+  type PluginPanelTransport
 } from '../../plugins/frames/plugin-panel-transport'
 import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
@@ -56,18 +57,65 @@ function PluginPanel({ tabKey }: PluginPanelProps): React.JSX.Element {
     ? (panels.find((entry) => entry.tabKey === tabKey) ?? null)
     : null
   const environmentId = panel?.runtimeEnvironmentId ?? null
+  const sessionLost = useRef<() => void>(() => {})
+  const transport = useSessionRecoveringTransport(environmentId, sessionLost)
   // Why keyed by host: a panel moving between this computer and a server is a new document.
   return (
-    <PluginPanelTransportContext.Provider value={pluginPanelTransportFor(environmentId)}>
-      <PluginPanelContent key={environmentId ?? 'local'} tabKey={tabKey} panel={panel} />
+    <PluginPanelTransportContext.Provider value={transport}>
+      <PluginPanelContent
+        key={environmentId ?? 'local'}
+        tabKey={tabKey}
+        panel={panel}
+        sessionLost={sessionLost}
+      />
     </PluginPanelTransportContext.Provider>
   )
 }
 
+const SESSION_RECOVERY_INTERVAL_MS = 5_000
+
+/**
+ * A paired server ends a panel's session with the connection that opened it (a reconnect, a
+ * server restart); the next refused call re-opens the panel, at most once per few seconds.
+ */
+function useSessionRecoveringTransport(
+  environmentId: string | null,
+  sessionLost: React.RefObject<() => void>
+): PluginPanelTransport {
+  return useMemo(() => {
+    const base = pluginPanelTransportFor(environmentId)
+    if (!environmentId) {
+      return base
+    }
+    let lastRecovery = 0
+    return {
+      ...base,
+      panelAction: async (call) => {
+        const outcome = await base.panelAction(call)
+        const now = Date.now()
+        if (
+          !outcome.ok &&
+          outcome.code === 'invalid_request' &&
+          outcome.error === 'invalid panel session' &&
+          now - lastRecovery > SESSION_RECOVERY_INTERVAL_MS
+        ) {
+          lastRecovery = now
+          sessionLost.current?.()
+        }
+        return outcome
+      }
+    }
+  }, [environmentId, sessionLost])
+}
+
 function PluginPanelContent({
   tabKey,
-  panel
-}: PluginPanelProps & { panel: ActivePluginPanel | null }): React.JSX.Element {
+  panel,
+  sessionLost
+}: PluginPanelProps & {
+  panel: ActivePluginPanel | null
+  sessionLost: React.RefObject<() => void>
+}): React.JSX.Element {
   const t = useTranslate()
   const environmentId = panel?.runtimeEnvironmentId ?? null
   const setLocalPanelHealth = usePluginPanelsStore((state) => state.setPanelHealth)
@@ -82,13 +130,19 @@ function PluginPanelContent({
     [environmentId, setLocalPanelHealth]
   )
   const frameRef = useRef<PluginFrameElement | null>(null)
-  const { entry, markUnresponsive, remountGone } = usePluginFrameEntry(
+  const { entry, markUnresponsive, remountGone, reload } = usePluginFrameEntry(
     'panel',
     panel?.pluginKey ?? null,
     panel?.id ?? null,
     environmentId,
     useRemotePanelReloadKey(panel)
   )
+  useEffect(() => {
+    sessionLost.current = reload
+    return () => {
+      sessionLost.current = () => {}
+    }
+  }, [reload, sessionLost])
   const guest = usablePluginFrameGuest(entry.status === 'ready' ? entry.guest : undefined)
   const declarative = entry.status === 'ready' && entry.ui === 'components'
   const panelShell = entry.status === 'ready' && !guest && !declarative ? entry.html : null
